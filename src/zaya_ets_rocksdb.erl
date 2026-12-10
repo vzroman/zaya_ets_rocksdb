@@ -78,6 +78,7 @@
 }).
 
 -define(LOAD_BATCH_SIZE, 1000).
+-define(BYPASS_BATCH_SIZE, 100).
 
 %%=================================================================
 %%	SERVICE
@@ -135,13 +136,15 @@ remove(Params)->
 read(#ref{ets = EtsRef}, Keys)->
   zaya_ets:read(EtsRef, Keys).
 
-write(#ref{ets = EtsRef, rocksdb = RocksdbRef, pool = disabled}, KVs)->
+write(#ref{ets = EtsRef, rocksdb = RocksdbRef, pool = Pool}, KVs)
+  when Pool =:= disabled; length(KVs) > ?BYPASS_BATCH_SIZE->
   zaya_rocksdb:write(RocksdbRef, KVs),
   zaya_ets:write(EtsRef, KVs);
 write(#ref{pool = Pool}, KVs)->
   zaya_pool:call(Pool, [{write, KVs}]).
 
-delete(#ref{ets = EtsRef, rocksdb = RocksdbRef, pool = disabled}, Keys)->
+delete(#ref{ets = EtsRef, rocksdb = RocksdbRef, pool = Pool}, Keys)
+  when Pool =:= disabled; length(Keys) > ?BYPASS_BATCH_SIZE->
   zaya_rocksdb:delete(RocksdbRef, Keys),
   zaya_ets:delete(EtsRef, Keys);
 delete(#ref{pool = Pool}, Keys)->
@@ -187,7 +190,8 @@ dump_batch(#ref{ets = EtsRef, rocksdb = RocksdbRef}, KVs)->
 %%=================================================================
 %%	TRANSACTION API
 %%=================================================================
-commit(#ref{ets = EtsRef, rocksdb = RocksdbRef, pool = disabled}, Write, Delete)->
+commit(#ref{ets = EtsRef, rocksdb = RocksdbRef, pool = Pool}, Write, Delete)
+  when Pool =:= disabled; (length(Write)+length(Delete)) > ?BYPASS_BATCH_SIZE ->
   zaya_rocksdb:commit(RocksdbRef, Write, Delete),
   zaya_ets:commit(EtsRef, Write, Delete),
   ok;
